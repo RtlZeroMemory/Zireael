@@ -36,13 +36,42 @@ Bits (see `src/core/zr_diff.h`):
 - `CURSOR_SHAPE_VALID`: cached cursor shape/blink is known to match the terminal.
 - `SCREEN_VALID`: terminal *screen contents* are known to match `prev`.
 
-When `SCREEN_VALID` is not set, the renderer establishes a known blank baseline **before** applying sparse diffs:
+When `SCREEN_VALID` is not set, the renderer establishes a known blank baseline **before** applying sparse diffs.
+
+ALT mode baseline:
 
 - reset scroll region (`ESC[r`, homes cursor)
 - emit a deterministic baseline style (absolute SGR)
 - clear screen (`ESC[2J`)
 
+INLINE mode baseline (see "Inline screen mode emission" below):
+
+- re-anchor to the region top with relative motion (`CR`, then `CUU` when rows are claimed)
+- emit a deterministic baseline style (absolute SGR)
+- erase below only (`ESC[J`), never `ESC[2J` and never DECSTBM
+- reset the claimed-row extent to 1
+
 This prevents stale glyph artifacts in terminals that preserve screen contents across resizes.
+
+#### Inline screen mode emission (`zr_term_state_t.screen_mode == ZR_SCREEN_MODE_INLINE`)
+
+Inline mode renders a bounded region on the primary screen with the session's scrollback above it. The primary-screen
+scroll offset is unknown by design (no CPR queries), so the renderer never emits absolute-row sequences:
+
+- Positioning uses relative motion only: `CR` (column 0), `CUU`/`CUD` (vertical), `CHA` (absolute column — columns are
+  always safe).
+- `zr_term_state_t.cursor_x/cursor_y` are viewport-relative (row 0 == region top), and
+  `zr_term_state_t.inline_rows_claimed` tracks how many viewport rows are already materialized on the terminal.
+- Rows at or beyond the claimed extent are materialized with `LF` ("claims"). `CUD` clamps at the physical screen
+  bottom while `LF` scrolls there; a scroll shifts the whole region (including its top row) up as one unit, which keeps
+  viewport-relative coordinates self-consistent without an absolute anchor.
+- Before LF claims, the renderer emits the absolute baseline SGR. Terminals fill scrolled-in lines with the current
+  background (BCE), and the blank-baseline cell model requires that fill to match the baseline style.
+- DECSTBM scroll optimization and `ESC[2J` are never emitted in inline mode (the engine additionally suppresses the
+  scroll-region capability).
+- When the tracked cursor position is invalid (e.g. glyph width-model drift), recovery emits `CR` to re-anchor the
+  column and keeps the last assumed row; residual vertical drift is bounded to deferred-autowrap edge cases and is
+  repaired by subsequent row repaints.
 
 #### Damage rectangles
 

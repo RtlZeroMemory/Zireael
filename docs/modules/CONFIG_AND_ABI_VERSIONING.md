@@ -91,8 +91,27 @@ typedef struct zr_engine_config_t {
 
   uint32_t cap_force_flags;
   uint32_t cap_suppress_flags;
+
+  uint32_t inline_rows;
 } zr_engine_config_t;
 ```
+
+Screen mode and inline viewport:
+
+- `plat.screen_mode` selects the screen buffer policy (`ZR_SCREEN_MODE_ALT`
+  or `ZR_SCREEN_MODE_INLINE`) and is create-time-only (platform sub-config is
+  immutable at runtime).
+- `inline_rows` is the requested inline viewport height in rows:
+  - ALT mode: MUST be `0`.
+  - INLINE mode: MUST be in `[1, ZR_INLINE_ROWS_MAX]` (1024). The effective
+    viewport is `min(inline_rows, terminal rows)` and is re-clamped on every
+    terminal resize.
+- `ZR_EV_RESIZE` reports the presentable surface: the full terminal in ALT
+  mode, the clamped viewport in INLINE mode.
+- In INLINE mode the engine suppresses absolute-row capabilities (protocol
+  images and scroll-region optimization); `engine_get_caps()` reflects the
+  suppressed result, and `DRAW_IMAGE` deterministically falls back to the
+  sub-cell blitter path.
 
 ### `zr_engine_runtime_config_t`
 
@@ -114,8 +133,14 @@ typedef struct zr_engine_runtime_config_t {
 
   uint32_t cap_force_flags;
   uint32_t cap_suppress_flags;
+
+  uint32_t inline_rows;
 } zr_engine_runtime_config_t;
 ```
+
+Runtime `inline_rows` changes (INLINE mode only) resize the engine
+framebuffers atomically and enqueue a `ZR_EV_RESIZE` event with the new
+viewport; the next present re-establishes the inline baseline.
 
 Notes:
 
@@ -152,5 +177,8 @@ v1 validation rules (high level):
 
 - NULL config pointers are invalid (`ZR_ERR_INVALID_ARGUMENT`).
 - Reserved/padding fields MUST be zero (`ZR_ERR_INVALID_ARGUMENT`).
+- `plat.screen_mode` MUST be `ZR_SCREEN_MODE_ALT` or `ZR_SCREEN_MODE_INLINE`.
+- `inline_rows` MUST be `0` in ALT mode and in `[1, ZR_INLINE_ROWS_MAX]` in
+  INLINE mode (`ZR_ERR_INVALID_ARGUMENT` otherwise).
 - Unsupported requested versions fail with `ZR_ERR_UNSUPPORTED`.
 - Cap/limit validation is delegated to `zr_limits_validate()` and is deterministic.

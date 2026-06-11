@@ -1,0 +1,20 @@
+# fixture_id: inline_001_first_frame
+# purpose: first inline present; scrollback-safe baseline + LF row claims.
+#
+# pinned:
+#   - caps.color_mode = RGB (truecolor)
+#   - caps.sgr_attrs_supported = all
+#   - initial_term_state.screen_mode = INLINE
+#   - initial_term_state.flags = VIS_VALID only (pos/style/screen invalid)
+#   - initial_term_state.inline_rows_claimed = 0 (first frame)
+#
+# prev (6x3): blank
+# next (6x3): row0="Hi", row2="Lo"
+#
+# expected emission:
+#   CR (re-anchor column on the adopted region row 0)
+#   SGR baseline reset
+#   CSI J (erase below; never 2J in inline mode)
+#   "Hi" (sparse paint, cursor already at origin)
+#   SGR-noop + CR LF LF (claim rows 1..2; LF scrolls safely at screen bottom)
+#   "Lo"

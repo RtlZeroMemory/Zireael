@@ -1,0 +1,20 @@
+# fixture_id: inline_003_rebaseline_after_desync
+# purpose: lost screen validity re-baselines relatively and full-redraws.
+#
+# pinned:
+#   - caps.color_mode = RGB (truecolor)
+#   - caps.sgr_attrs_supported = all
+#   - initial_term_state.screen_mode = INLINE
+#   - initial_term_state.flags = VIS_VALID only (pos/style/screen invalid)
+#   - initial_term_state.cursor = (3,1) stale, inline_rows_claimed = 2
+#
+# prev (6x3): row0="A" (non-blank forces full redraw after baseline)
+# next (6x3): row1="B"
+#
+# expected emission:
+#   CR + CUU 1 (re-anchor to region top using the last assumed row)
+#   SGR baseline reset
+#   CSI J (erase below; claim extent resets to 1)
+#   row0 full width (6 spaces)
+#   CR LF (re-claim row 1) + "B" + 5 spaces
+#   CR LF (re-claim row 2) + 6 spaces

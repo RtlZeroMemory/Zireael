@@ -17,9 +17,9 @@ Pinned macros live in `include/zr/zr_version.h`.
 
 Current pins:
 
-- Library: v1.3.14
+- Library: v1.4.0
 - Lifecycle: alpha
-- Engine ABI: v1.2.0
+- Engine ABI: v1.3.0
 - Drawlist formats: v1, v2
 - Event batch format: v1
 
@@ -42,6 +42,14 @@ Non-breaking examples:
 - new API function in ABI minor bump
 - new drawlist opcode introduced in a new drawlist format version
 - new event record type that remains skippable-by-size
+
+Recent ABI-minor additions in `v1.3.0`:
+
+- `plat_config_t.screen_mode` (`ZR_SCREEN_MODE_ALT` / `ZR_SCREEN_MODE_INLINE`)
+  occupying former required-zero padding (old zero-initialized configs keep
+  ALT behavior unchanged)
+- `inline_rows` viewport field appended to `zr_engine_config_t` and
+  `zr_engine_runtime_config_t`
 
 Recent ABI-minor additions in `v1.2.0`:
 

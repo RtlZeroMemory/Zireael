@@ -69,7 +69,13 @@ Inline mode details:
   back to the sub-cell blitter path and `engine_get_caps()` reflects the
   suppression.
 
-See `examples/inline_status.c` for a complete inline-mode loop.
+Inline mode also supports **scrollback commits**: stage a drawlist with
+`engine_commit_scrollback()` and the next present emits those rows above the
+live region, where they become ordinary terminal history (the Ink
+`<Static>` / Bubble Tea `Println` pattern used by agent-style CLIs).
+
+See `examples/inline_status.c` for a complete inline-mode loop including
+checkpoint lines committed to scrollback.
 
 ## Output Buffering and Flush
 

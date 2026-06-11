@@ -187,6 +187,17 @@ Notes:
 - `engine_debug_export()` returns `0` when tracing is disabled or empty.
 - Query can be used in count-only mode by passing `out_headers = NULL`.
 
+## Scrollback Commits (engine ABI 1.4.0+)
+
+- `engine_commit_scrollback(e, bytes, bytes_len, rows)` stages a drawlist
+  rendered into `viewport cols x rows` cells for emission into terminal
+  scrollback above the inline region on the next present.
+- INLINE screen mode only (`ZR_ERR_UNSUPPORTED` in ALT mode).
+- `rows` in `[1, ZR_COMMIT_ROWS_MAX]`; staged totals bounded by
+  `ZR_COMMIT_PENDING_ROWS_MAX` (`ZR_ERR_LIMIT` beyond).
+- Blocks emit FIFO inside the present's single flush; staged blocks survive
+  failed presents and release on success.
+
 ## Config Negotiation Essentials
 
 From `zr_engine_config_t` at create time:

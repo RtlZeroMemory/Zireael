@@ -1,0 +1,17 @@
+# fixture_id: commit_001_single_row
+# purpose: single committed row re-anchors, paints, claims a fresh line.
+#
+# pinned:
+#   - caps.color_mode = RGB (truecolor)
+#   - caps.sgr_attrs_supported = all
+#   - initial_term_state.screen_mode = INLINE
+#   - initial_term_state.flags = VIS|POS|STYLE|SCREEN valid
+#   - initial_term_state.cursor = (2,2), inline_rows_claimed = 3
+#
+# content (6x1): "Log"
+#
+# expected emission:
+#   CUU 2 + CR (re-anchor to region top)
+#   "Log" + 3 blanks (full content width)
+#   EL + CR (baseline tail erase, column re-anchor)
+#   CR LF (claim the fresh line that becomes the new region top)

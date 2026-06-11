@@ -9,13 +9,13 @@ Zireael is alpha. ABI and wire-format details may change between releases.
 ## Library
 
 - `ZR_LIBRARY_VERSION_MAJOR = 1`
-- `ZR_LIBRARY_VERSION_MINOR = 4`
+- `ZR_LIBRARY_VERSION_MINOR = 5`
 - `ZR_LIBRARY_VERSION_PATCH = 0`
 
 ## Engine ABI
 
 - `ZR_ENGINE_ABI_MAJOR = 1`
-- `ZR_ENGINE_ABI_MINOR = 3`
+- `ZR_ENGINE_ABI_MINOR = 4`
 - `ZR_ENGINE_ABI_PATCH = 0`
 
 Engine ABI 1.3.0 adds inline screen mode: `plat_config_t.screen_mode`

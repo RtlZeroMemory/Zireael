@@ -5,6 +5,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## Unreleased
 
+## 1.5.0 - 2026-06-11
+
+### Added
+
+- core/engine: `engine_commit_scrollback()` (engine ABI 1.4.0) — stage drawlist-rendered rows for emission into terminal scrollback above the inline region on the next present. Blocks are validated and executed into isolated framebuffers at submit time (no-partial-effects), emitted FIFO inside the present's single flush and synchronized-update wrap, survive failed presents, and are bounded by `ZR_COMMIT_ROWS_MAX` / `ZR_COMMIT_PENDING_ROWS_MAX`. The live region re-anchors below each emitted block. This is the Ink `<Static>` / Bubble Tea `Println` primitive for agent-style inline CLIs.
+- core/diff: `zr_diff_render_commit()` pure emitter — relative re-anchor, per-row baseline tail erase (EL) and LF claims, fresh-line re-anchor with SCREEN_VALID cleared.
+- examples: `inline_status.c` now commits checkpoint log lines into scrollback at each progress quarter.
+
+### Tests
+
+- tests: engine-level commit coverage (byte-exact present stream, ALT-mode rejection, rows bounds, FIFO + release, pending entry/row caps, staged-block retry after failed present) and golden fixtures for the pure commit emitter; VT model gained EL (CSI K) support.
+
 ## 1.4.0 - 2026-06-11
 
 ### Added

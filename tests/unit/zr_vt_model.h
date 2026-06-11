@@ -4,7 +4,7 @@
   Why: Golden/unit tests need a deterministic way to apply emitted VT bytes and
   verify that the renderer's tracked terminal state and resulting screen content
   match what a strict terminal would do for the supported subset
-  (CUP/CUU/CUD/CHA/CR/LF/SGR/ED/scroll).
+  (CUP/CUU/CUD/CHA/CR/LF/SGR/ED/EL/scroll).
 */
 
 #ifndef ZR_TESTS_UNIT_ZR_VT_MODEL_H_INCLUDED

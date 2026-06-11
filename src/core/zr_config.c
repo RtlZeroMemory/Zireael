@@ -64,44 +64,23 @@ static zr_result_t zr_cfg_validate_screen_mode(const plat_config_t* plat, uint32
   return ZR_OK;
 }
 
-/* Validate the shared runtime-config surface used by both engine-create and live reconfiguration. */
-static zr_result_t zr_cfg_validate_runtime_common(const zr_limits_t* lim, const plat_config_t* plat, uint32_t tab_width,
-                                                  uint32_t width_policy, uint32_t target_fps,
-                                                  uint8_t enable_scroll_optimizations, uint8_t enable_debug_overlay,
-                                                  uint8_t enable_replay_recording, uint8_t wait_for_output_drain,
-                                                  zr_terminal_cap_flags_t cap_force_flags,
-                                                  zr_terminal_cap_flags_t cap_suppress_flags, uint32_t inline_rows) {
-
-  /* --- Validate pointers and caps --- */
-  if (!lim || !plat) {
-    return ZR_ERR_INVALID_ARGUMENT;
-  }
-
-  zr_result_t rc = zr_limits_validate(lim);
-  if (rc != ZR_OK) {
-    return rc;
-  }
-
-  rc = zr_cfg_validate_plat(plat);
-  if (rc != ZR_OK) {
-    return rc;
-  }
-
-  rc = zr_cfg_validate_screen_mode(plat, inline_rows);
-  if (rc != ZR_OK) {
-    return rc;
-  }
-
-  /* --- Validate text policy --- */
+/* Validate text-rendering policy knobs shared by create and runtime configs. */
+static zr_result_t zr_cfg_validate_text_policy(uint32_t tab_width, uint32_t width_policy) {
   if (tab_width == 0u) {
     return ZR_ERR_INVALID_ARGUMENT;
   }
-
   if (width_policy != (uint32_t)ZR_WIDTH_EMOJI_NARROW && width_policy != (uint32_t)ZR_WIDTH_EMOJI_WIDE) {
     return ZR_ERR_INVALID_ARGUMENT;
   }
+  return ZR_OK;
+}
 
-  /* --- Validate boolean toggles --- */
+/* Validate boolean toggles and capability override masks. */
+static zr_result_t zr_cfg_validate_toggles_and_caps(uint32_t target_fps, uint8_t enable_scroll_optimizations,
+                                                    uint8_t enable_debug_overlay, uint8_t enable_replay_recording,
+                                                    uint8_t wait_for_output_drain,
+                                                    zr_terminal_cap_flags_t cap_force_flags,
+                                                    zr_terminal_cap_flags_t cap_suppress_flags) {
   if ((enable_scroll_optimizations > 1u) || (enable_debug_overlay > 1u) || (enable_replay_recording > 1u) ||
       (wait_for_output_drain > 1u)) {
     return ZR_ERR_INVALID_ARGUMENT;
@@ -115,8 +94,39 @@ static zr_result_t zr_cfg_validate_runtime_common(const zr_limits_t* lim, const 
   if ((cap_suppress_flags & ~ZR_TERM_CAP_ALL_MASK) != 0u) {
     return ZR_ERR_INVALID_ARGUMENT;
   }
-
   return ZR_OK;
+}
+
+/* Validate the shared runtime-config surface used by both engine-create and live reconfiguration. */
+static zr_result_t zr_cfg_validate_runtime_common(const zr_limits_t* lim, const plat_config_t* plat, uint32_t tab_width,
+                                                  uint32_t width_policy, uint32_t target_fps,
+                                                  uint8_t enable_scroll_optimizations, uint8_t enable_debug_overlay,
+                                                  uint8_t enable_replay_recording, uint8_t wait_for_output_drain,
+                                                  zr_terminal_cap_flags_t cap_force_flags,
+                                                  zr_terminal_cap_flags_t cap_suppress_flags, uint32_t inline_rows) {
+  if (!lim || !plat) {
+    return ZR_ERR_INVALID_ARGUMENT;
+  }
+
+  zr_result_t rc = zr_limits_validate(lim);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  rc = zr_cfg_validate_plat(plat);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  rc = zr_cfg_validate_screen_mode(plat, inline_rows);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  rc = zr_cfg_validate_text_policy(tab_width, width_policy);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  return zr_cfg_validate_toggles_and_caps(target_fps, enable_scroll_optimizations, enable_debug_overlay,
+                                          enable_replay_recording, wait_for_output_drain, cap_force_flags,
+                                          cap_suppress_flags);
 }
 
 /* Produce the deterministic default engine config used by wrappers. */

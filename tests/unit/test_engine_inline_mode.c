@@ -30,6 +30,14 @@ enum {
   ZR_TEST_OUT_CAP = 4096u,
 };
 
+/* Drawlist v1 wire-format constants used by the local builder. */
+enum {
+  ZR_TEST_DL_MAGIC = 0x4C44525Au, /* 'ZRDL' little-endian */
+  ZR_TEST_DL_HEADER_SIZE = 64u,
+  ZR_TEST_DL_DEF_RESOURCE_FIXED_SIZE = 16u, /* cmd header + id + byte_len */
+  ZR_TEST_DL_DRAW_TEXT_SIZE = 60u,          /* cmd header + pos/ref fields + v1 style */
+};
+
 static zr_engine_config_t zr_test_inline_engine_cfg(void) {
   zr_engine_config_t cfg = zr_engine_config_default();
   cfg.plat.screen_mode = ZR_SCREEN_MODE_INLINE;
@@ -58,7 +66,13 @@ static zr_engine_runtime_config_t zr_test_runtime_cfg_from_create(const zr_engin
 
 /* Scan a packed event batch for the last ZR_EV_RESIZE record. */
 static bool zr_test_last_resize(const uint8_t* bytes, size_t len, uint32_t* out_cols, uint32_t* out_rows) {
-  if (!bytes || len < sizeof(zr_evbatch_header_t) || zr_load_u32le(bytes) != ZR_EV_MAGIC) {
+  /* Resize payload prefix decoded below: cols + rows (two u32 fields). */
+  const size_t resize_min_size = sizeof(zr_ev_record_header_t) + 8u;
+
+  if (!bytes || !out_cols || !out_rows) {
+    return false;
+  }
+  if (len < sizeof(zr_evbatch_header_t) || zr_load_u32le(bytes) != ZR_EV_MAGIC) {
     return false;
   }
 
@@ -71,7 +85,8 @@ static bool zr_test_last_resize(const uint8_t* bytes, size_t len, uint32_t* out_
     }
     const uint32_t rec_type = zr_load_u32le(bytes + off);
     const uint32_t rec_size = zr_load_u32le(bytes + off + 4u);
-    if (rec_type == (uint32_t)ZR_EV_RESIZE && off + rec_size <= len) {
+    /* Decode only when the full payload prefix is inside this record. */
+    if (rec_type == (uint32_t)ZR_EV_RESIZE && (size_t)rec_size >= resize_min_size && off + (size_t)rec_size <= len) {
       *out_cols = zr_load_u32le(bytes + off + sizeof(zr_ev_record_header_t));
       *out_rows = zr_load_u32le(bytes + off + sizeof(zr_ev_record_header_t) + 4u);
       found = true;
@@ -107,7 +122,7 @@ static void zr_test_w32(uint8_t* p, size_t* at, uint32_t v) {
 static void zr_test_dl_begin(zr_test_dl_t* b, uint8_t* out, size_t out_cap) {
   memset(out, 0, out_cap);
   b->out = out;
-  b->at = 64u;
+  b->at = ZR_TEST_DL_HEADER_SIZE;
   b->cmd_count = 0u;
 }
 
@@ -121,7 +136,7 @@ static void zr_test_dl_cmd_header(zr_test_dl_t* b, uint16_t opcode, uint32_t siz
 static void zr_test_dl_def_string(zr_test_dl_t* b, uint32_t id, const char* s) {
   const uint32_t len = (uint32_t)strlen(s);
   const uint32_t padded = (len + 3u) & ~3u;
-  zr_test_dl_cmd_header(b, ZR_DL_OP_DEF_STRING, 8u + 8u + padded);
+  zr_test_dl_cmd_header(b, ZR_DL_OP_DEF_STRING, ZR_TEST_DL_DEF_RESOURCE_FIXED_SIZE + padded);
   zr_test_w32(b->out, &b->at, id);
   zr_test_w32(b->out, &b->at, len);
   memcpy(b->out + b->at, s, len);
@@ -132,7 +147,7 @@ static void zr_test_dl_def_string(zr_test_dl_t* b, uint32_t id, const char* s) {
 }
 
 static void zr_test_dl_draw_text(zr_test_dl_t* b, int32_t x, int32_t y, uint32_t string_id, uint32_t byte_len) {
-  zr_test_dl_cmd_header(b, ZR_DL_OP_DRAW_TEXT, 60u);
+  zr_test_dl_cmd_header(b, ZR_DL_OP_DRAW_TEXT, ZR_TEST_DL_DRAW_TEXT_SIZE);
   zr_test_w32(b->out, &b->at, (uint32_t)x);
   zr_test_w32(b->out, &b->at, (uint32_t)y);
   zr_test_w32(b->out, &b->at, string_id);
@@ -145,12 +160,12 @@ static void zr_test_dl_draw_text(zr_test_dl_t* b, int32_t x, int32_t y, uint32_t
 
 static size_t zr_test_dl_finish(zr_test_dl_t* b) {
   size_t h = 0u;
-  zr_test_w32(b->out, &h, 0x4C44525Au);
+  zr_test_w32(b->out, &h, ZR_TEST_DL_MAGIC);
   zr_test_w32(b->out, &h, ZR_DRAWLIST_VERSION_V1);
-  zr_test_w32(b->out, &h, 64u);
+  zr_test_w32(b->out, &h, ZR_TEST_DL_HEADER_SIZE);
   zr_test_w32(b->out, &h, (uint32_t)b->at);
-  zr_test_w32(b->out, &h, 64u);
-  zr_test_w32(b->out, &h, (uint32_t)(b->at - 64u));
+  zr_test_w32(b->out, &h, ZR_TEST_DL_HEADER_SIZE);
+  zr_test_w32(b->out, &h, (uint32_t)(b->at - ZR_TEST_DL_HEADER_SIZE));
   zr_test_w32(b->out, &h, b->cmd_count);
   return b->at;
 }

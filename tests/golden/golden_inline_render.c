@@ -109,11 +109,11 @@ static void zr_assert_inline_vt_model_applies(zr_test_ctx_t* ctx, const zr_fb_t*
 ZR_TEST_GOLDEN(inline_001_first_frame) {
   zr_fb_t prev;
   zr_fb_t next;
-  (void)zr_fb_init(&prev, 6u, 3u);
-  (void)zr_fb_init(&next, 6u, 3u);
+  ZR_ASSERT_TRUE(zr_fb_init(&prev, 6u, 3u) == ZR_OK);
+  ZR_ASSERT_TRUE(zr_fb_init(&next, 6u, 3u) == ZR_OK);
   const zr_style_t s = zr_style_default();
-  (void)zr_fb_clear(&prev, &s);
-  (void)zr_fb_clear(&next, &s);
+  ZR_ASSERT_TRUE(zr_fb_clear(&prev, &s) == ZR_OK);
+  ZR_ASSERT_TRUE(zr_fb_clear(&next, &s) == ZR_OK);
   zr_fb_set_ascii(&next, 0u, 0u, (uint8_t)'H', s);
   zr_fb_set_ascii(&next, 1u, 0u, (uint8_t)'i', s);
   zr_fb_set_ascii(&next, 0u, 2u, (uint8_t)'L', s);
@@ -151,11 +151,11 @@ ZR_TEST_GOLDEN(inline_001_first_frame) {
 ZR_TEST_GOLDEN(inline_002_partial_repaint) {
   zr_fb_t prev;
   zr_fb_t next;
-  (void)zr_fb_init(&prev, 6u, 3u);
-  (void)zr_fb_init(&next, 6u, 3u);
+  ZR_ASSERT_TRUE(zr_fb_init(&prev, 6u, 3u) == ZR_OK);
+  ZR_ASSERT_TRUE(zr_fb_init(&next, 6u, 3u) == ZR_OK);
   const zr_style_t s = zr_style_default();
-  (void)zr_fb_clear(&prev, &s);
-  (void)zr_fb_clear(&next, &s);
+  ZR_ASSERT_TRUE(zr_fb_clear(&prev, &s) == ZR_OK);
+  ZR_ASSERT_TRUE(zr_fb_clear(&next, &s) == ZR_OK);
   zr_fb_set_ascii(&prev, 0u, 0u, (uint8_t)'H', s);
   zr_fb_set_ascii(&prev, 1u, 0u, (uint8_t)'i', s);
   zr_fb_set_ascii(&next, 0u, 0u, (uint8_t)'H', s);
@@ -196,11 +196,11 @@ ZR_TEST_GOLDEN(inline_002_partial_repaint) {
 ZR_TEST_GOLDEN(inline_003_rebaseline_after_desync) {
   zr_fb_t prev;
   zr_fb_t next;
-  (void)zr_fb_init(&prev, 6u, 3u);
-  (void)zr_fb_init(&next, 6u, 3u);
+  ZR_ASSERT_TRUE(zr_fb_init(&prev, 6u, 3u) == ZR_OK);
+  ZR_ASSERT_TRUE(zr_fb_init(&next, 6u, 3u) == ZR_OK);
   const zr_style_t s = zr_style_default();
-  (void)zr_fb_clear(&prev, &s);
-  (void)zr_fb_clear(&next, &s);
+  ZR_ASSERT_TRUE(zr_fb_clear(&prev, &s) == ZR_OK);
+  ZR_ASSERT_TRUE(zr_fb_clear(&next, &s) == ZR_OK);
   zr_fb_set_ascii(&prev, 0u, 0u, (uint8_t)'A', s);
   zr_fb_set_ascii(&next, 0u, 1u, (uint8_t)'B', s);
 

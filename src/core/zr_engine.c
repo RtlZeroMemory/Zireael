@@ -1336,6 +1336,31 @@ static zr_result_t zr_engine_init_platform(zr_engine_t* e) {
   return plat_get_size(e->plat, &e->size);
 }
 
+/*
+  Establish conservative initial terminal assumptions after entering raw mode.
+
+  Why: The platform enter sequences hide the cursor. Mark cursor visibility
+  as known so an empty present can't fail due to forced cursor-control bytes
+  under small out_max_bytes_per_frame values.
+*/
+static void zr_engine_init_term_state_assumptions(zr_engine_t* e) {
+  if (!e) {
+    return;
+  }
+
+  e->term_state.cursor_visible = 0u;
+  e->term_state.flags |= ZR_TERM_STATE_CURSOR_VIS_VALID;
+  e->term_state.screen_mode = e->cfg_runtime.plat.screen_mode;
+  if (!zr_engine_is_inline_mode(e)) {
+    /*
+      The alternate screen starts blank, matching cleared prev buffers. The
+      inline primary screen holds arbitrary shell content, so the first
+      present must establish the inline baseline (SCREEN_VALID stays unset).
+    */
+    e->term_state.flags |= ZR_TERM_STATE_SCREEN_VALID;
+  }
+}
+
 static zr_result_t zr_engine_init_runtime_state(zr_engine_t* e) {
   if (!e) {
     return ZR_ERR_INVALID_ARGUMENT;
@@ -1373,25 +1398,7 @@ static zr_result_t zr_engine_init_runtime_state(zr_engine_t* e) {
     return rc;
   }
 
-  /*
-    Establish conservative initial terminal assumptions after entering raw mode.
-
-    Why: The platform enter sequences hide the cursor. Mark cursor visibility
-    as known so an empty present can't fail due to forced cursor-control bytes
-    under small out_max_bytes_per_frame values.
-  */
-  e->term_state.cursor_visible = 0u;
-  e->term_state.flags |= ZR_TERM_STATE_CURSOR_VIS_VALID;
-  e->term_state.screen_mode = e->cfg_runtime.plat.screen_mode;
-  if (!zr_engine_is_inline_mode(e)) {
-    /*
-      The alternate screen starts blank, matching cleared prev buffers. The
-      inline primary screen holds arbitrary shell content, so the first
-      present must establish the inline baseline (SCREEN_VALID stays unset).
-    */
-    e->term_state.flags |= ZR_TERM_STATE_SCREEN_VALID;
-  }
-
+  zr_engine_init_term_state_assumptions(e);
   e->last_tick_ms = zr_engine_now_ms_u32();
   return ZR_OK;
 }
@@ -1909,40 +1916,135 @@ static zr_result_t zr_engine_set_config_prepare_arenas(zr_engine_t* e, const zr_
   return ZR_OK;
 }
 
-static void zr_engine_set_config_commit(zr_engine_t* e, const zr_engine_runtime_config_t* cfg, bool want_out_buf,
-                                        uint8_t** out_buf_new, size_t out_cap_new, bool want_damage_rects,
-                                        zr_damage_rect_t** damage_rects_new, uint32_t damage_rect_cap_new,
-                                        bool want_arena_reinit, zr_arena_t* arena_frame_new,
-                                        zr_arena_t* arena_persistent_new) {
-  if (!e || !cfg || !out_buf_new || !damage_rects_new || !arena_frame_new || !arena_persistent_new) {
+/* Staged engine_set_config resources (allocated before any commit). */
+typedef struct zr_engine_set_config_res_t {
+  uint8_t* out_buf_new;
+  size_t out_cap_new;
+  zr_damage_rect_t* damage_rects_new;
+  uint32_t damage_rect_cap_new;
+  zr_arena_t arena_frame_new;
+  zr_arena_t arena_persistent_new;
+  bool want_out_buf;
+  bool want_damage_rects;
+  bool want_arena_reinit;
+} zr_engine_set_config_res_t;
+
+static zr_result_t zr_engine_set_config_prepare_resources(zr_engine_t* e, const zr_engine_runtime_config_t* cfg,
+                                                          zr_engine_set_config_res_t* res) {
+  if (!e || !cfg || !res) {
+    return ZR_ERR_INVALID_ARGUMENT;
+  }
+  memset(res, 0, sizeof(*res));
+  res->out_cap_new = e->out_cap;
+  res->damage_rect_cap_new = e->damage_rect_cap;
+
+  zr_result_t rc =
+      zr_engine_set_config_prepare_out_buf(e, cfg, &res->out_buf_new, &res->out_cap_new, &res->want_out_buf);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  rc = zr_engine_set_config_prepare_damage_rects(e, cfg, &res->damage_rects_new, &res->damage_rect_cap_new,
+                                                 &res->want_damage_rects);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  return zr_engine_set_config_prepare_arenas(e, cfg, &res->arena_frame_new, &res->arena_persistent_new,
+                                             &res->want_arena_reinit);
+}
+
+/* Release staged resources that were not transferred by a commit. */
+static void zr_engine_set_config_release_resources(zr_engine_set_config_res_t* res) {
+  if (!res) {
+    return;
+  }
+  free(res->out_buf_new);
+  free(res->damage_rects_new);
+  zr_arena_release(&res->arena_frame_new);
+  zr_arena_release(&res->arena_persistent_new);
+  memset(res, 0, sizeof(*res));
+}
+
+static void zr_engine_set_config_commit(zr_engine_t* e, const zr_engine_runtime_config_t* cfg,
+                                        zr_engine_set_config_res_t* res) {
+  if (!e || !cfg || !res) {
     return;
   }
 
-  if (want_out_buf) {
+  if (res->want_out_buf) {
     free(e->out_buf);
-    e->out_buf = *out_buf_new;
-    e->out_cap = out_cap_new;
-    *out_buf_new = NULL;
+    e->out_buf = res->out_buf_new;
+    e->out_cap = res->out_cap_new;
+    res->out_buf_new = NULL;
   }
 
-  if (want_damage_rects) {
+  if (res->want_damage_rects) {
     free(e->damage_rects);
-    e->damage_rects = *damage_rects_new;
-    e->damage_rect_cap = damage_rect_cap_new;
-    *damage_rects_new = NULL;
+    e->damage_rects = res->damage_rects_new;
+    e->damage_rect_cap = res->damage_rect_cap_new;
+    res->damage_rects_new = NULL;
   }
 
-  if (want_arena_reinit) {
+  if (res->want_arena_reinit) {
     zr_arena_release(&e->arena_frame);
     zr_arena_release(&e->arena_persistent);
-    e->arena_frame = *arena_frame_new;
-    e->arena_persistent = *arena_persistent_new;
-    memset(arena_frame_new, 0, sizeof(*arena_frame_new));
-    memset(arena_persistent_new, 0, sizeof(*arena_persistent_new));
+    e->arena_frame = res->arena_frame_new;
+    e->arena_persistent = res->arena_persistent_new;
+    memset(&res->arena_frame_new, 0, sizeof(res->arena_frame_new));
+    memset(&res->arena_persistent_new, 0, sizeof(res->arena_persistent_new));
   }
 
   e->cfg_runtime = *cfg;
   zr_engine_apply_cap_overrides(e);
+}
+
+/*
+  Reject enabling wait_for_output_drain when the backend does not support it.
+
+  Why: Mirrors the engine_create() early check and prevents repeated per-frame
+  ZR_ERR_UNSUPPORTED failures from engine_present().
+*/
+static zr_result_t zr_engine_set_config_check_prospective_caps(zr_engine_t* e, const zr_engine_runtime_config_t* cfg,
+                                                               zr_terminal_profile_t* out_profile) {
+  plat_caps_t prospective_caps;
+
+  if (!e || !cfg || !out_profile) {
+    return ZR_ERR_INVALID_ARGUMENT;
+  }
+  zr_detect_apply_overrides(&e->term_profile_base, &e->caps_base, cfg->cap_force_flags, cfg->cap_suppress_flags,
+                            out_profile, &prospective_caps);
+  if (cfg->wait_for_output_drain != 0u && prospective_caps.supports_output_wait_writable == 0u) {
+    return ZR_ERR_UNSUPPORTED;
+  }
+  return ZR_OK;
+}
+
+/*
+  Run the inline viewport resize as the last fallible step before commit.
+
+  Why: zr_engine_resize_framebuffers() is internally atomic, so failure
+  leaves the engine consistent while success is immediately followed by the
+  infallible config swap.
+*/
+static zr_result_t zr_engine_set_config_apply_viewport(zr_engine_t* e, bool viewport_changed,
+                                                       uint32_t viewport_rows_new) {
+  if (!e || !viewport_changed) {
+    return ZR_OK;
+  }
+  return zr_engine_resize_framebuffers(e, e->size.cols, viewport_rows_new);
+}
+
+/* Wrappers re-layout from ZR_EV_RESIZE; report the new presentable size. */
+static void zr_engine_push_viewport_resize_event(zr_engine_t* e, uint32_t viewport_rows) {
+  zr_event_t ev = {0};
+
+  if (!e) {
+    return;
+  }
+  ev.type = ZR_EV_RESIZE;
+  ev.time_ms = zr_engine_now_ms_u32();
+  ev.u.resize.cols = e->size.cols;
+  ev.u.resize.rows = viewport_rows;
+  (void)zr_event_queue_push(&e->evq, &ev);
 }
 
 /*
@@ -1958,89 +2060,42 @@ zr_result_t engine_set_config(zr_engine_t* e, const zr_engine_runtime_config_t* 
   if (rc != ZR_OK) {
     return rc;
   }
-
   if (memcmp(&cfg->plat, &e->cfg_runtime.plat, sizeof(cfg->plat)) != 0) {
     return ZR_ERR_UNSUPPORTED;
   }
 
-  /*
-    Reject enabling wait_for_output_drain when the backend does not support it.
-    This mirrors the engine_create() early check and prevents repeated per-frame
-    ZR_ERR_UNSUPPORTED failures from engine_present().
-  */
   zr_terminal_profile_t prospective_profile;
-  plat_caps_t prospective_caps;
-  zr_detect_apply_overrides(&e->term_profile_base, &e->caps_base, cfg->cap_force_flags, cfg->cap_suppress_flags,
-                            &prospective_profile, &prospective_caps);
-  if (cfg->wait_for_output_drain != 0u && prospective_caps.supports_output_wait_writable == 0u) {
-    return ZR_ERR_UNSUPPORTED;
+  rc = zr_engine_set_config_check_prospective_caps(e, cfg, &prospective_profile);
+  if (rc != ZR_OK) {
+    return rc;
   }
 
-  uint8_t* out_buf_new = NULL;
-  size_t out_cap_new = e->out_cap;
-  zr_damage_rect_t* damage_rects_new = NULL;
-  uint32_t damage_rect_cap_new = e->damage_rect_cap;
-  zr_arena_t arena_frame_new = {0};
-  zr_arena_t arena_persistent_new = {0};
-
-  bool want_out_buf = false;
-  bool want_damage_rects = false;
-  bool want_arena_reinit = false;
   const uint32_t viewport_rows_new = zr_engine_viewport_rows(e, cfg->inline_rows, e->size.rows);
   const bool viewport_changed = zr_engine_is_inline_mode(e) && (viewport_rows_new != e->fb_next.rows);
 
-  rc = zr_engine_set_config_prepare_out_buf(e, cfg, &out_buf_new, &out_cap_new, &want_out_buf);
+  zr_engine_set_config_res_t res = {0};
+  rc = zr_engine_set_config_prepare_resources(e, cfg, &res);
   if (rc != ZR_OK) {
     goto cleanup;
   }
-  rc = zr_engine_set_config_prepare_damage_rects(e, cfg, &damage_rects_new, &damage_rect_cap_new, &want_damage_rects);
-  if (rc != ZR_OK) {
-    goto cleanup;
-  }
-  rc = zr_engine_set_config_prepare_arenas(e, cfg, &arena_frame_new, &arena_persistent_new, &want_arena_reinit);
-  if (rc != ZR_OK) {
-    goto cleanup;
-  }
-
   rc = zr_engine_sync_kitty_keyboard(e, &prospective_profile);
   if (rc != ZR_OK) {
     goto cleanup;
   }
-
-  /*
-    Apply an inline viewport-height change before the config commit.
-
-    Why: zr_engine_resize_framebuffers() is internally atomic, so running it
-    as the last fallible step keeps the engine consistent on failure while a
-    success is immediately followed by the infallible config swap.
-  */
-  if (viewport_changed) {
-    rc = zr_engine_resize_framebuffers(e, e->size.cols, viewport_rows_new);
-    if (rc != ZR_OK) {
-      goto cleanup;
-    }
+  rc = zr_engine_set_config_apply_viewport(e, viewport_changed, viewport_rows_new);
+  if (rc != ZR_OK) {
+    goto cleanup;
   }
 
   /* Commit (no partial effects): allocations succeeded; now swap in new resources. */
-  zr_engine_set_config_commit(e, cfg, want_out_buf, &out_buf_new, out_cap_new, want_damage_rects, &damage_rects_new,
-                              damage_rect_cap_new, want_arena_reinit, &arena_frame_new, &arena_persistent_new);
-
+  zr_engine_set_config_commit(e, cfg, &res);
   if (viewport_changed) {
-    /* Wrappers re-layout from ZR_EV_RESIZE; report the new presentable size. */
-    zr_event_t ev = {0};
-    ev.type = ZR_EV_RESIZE;
-    ev.time_ms = zr_engine_now_ms_u32();
-    ev.u.resize.cols = e->size.cols;
-    ev.u.resize.rows = viewport_rows_new;
-    (void)zr_event_queue_push(&e->evq, &ev);
+    zr_engine_push_viewport_resize_event(e, viewport_rows_new);
   }
   return ZR_OK;
 
 cleanup:
-  free(out_buf_new);
-  free(damage_rects_new);
-  zr_arena_release(&arena_frame_new);
-  zr_arena_release(&arena_persistent_new);
+  zr_engine_set_config_release_resources(&res);
   return rc;
 }
 

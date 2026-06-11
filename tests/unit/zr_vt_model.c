@@ -173,6 +173,12 @@ static zr_result_t zr_vt_model_line_feed(zr_vt_model_t* m) {
     return ZR_OK;
   }
 
+  /* Reset can adopt stale rows; normalize before relative vertical motion. */
+  const uint32_t max_y = m->rows - 1u;
+  if (m->ts.cursor_y > max_y) {
+    m->ts.cursor_y = max_y;
+  }
+
   const uint32_t bottom = (m->scroll_bottom < m->rows) ? m->scroll_bottom : (m->rows - 1u);
   if (m->ts.cursor_y >= bottom) {
     return zr_vt_model_scroll(m, true, 1u);
@@ -752,10 +758,14 @@ zr_result_t zr_vt_model_apply(zr_vt_model_t* m, const uint8_t* bytes, size_t len
     if (!priv && intermediate == 0u && (final == (uint8_t)'A' || final == (uint8_t)'B')) {
       /* CUU/CUD clamp at the screen edges and never scroll. */
       const uint32_t n = (param_count >= 1u && params[0] != 0u) ? params[0] : 1u;
+      const uint32_t max_y = (m->rows != 0u) ? (m->rows - 1u) : 0u;
+      /* Reset can adopt stale rows; normalize before relative motion. */
+      if (m->ts.cursor_y > max_y) {
+        m->ts.cursor_y = max_y;
+      }
       if (final == (uint8_t)'A') {
         m->ts.cursor_y = (m->ts.cursor_y > n) ? (m->ts.cursor_y - n) : 0u;
       } else {
-        const uint32_t max_y = (m->rows != 0u) ? (m->rows - 1u) : 0u;
         const uint32_t headroom = (max_y > m->ts.cursor_y) ? (max_y - m->ts.cursor_y) : 0u;
         m->ts.cursor_y += (n < headroom) ? n : headroom;
       }

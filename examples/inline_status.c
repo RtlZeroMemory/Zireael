@@ -42,6 +42,14 @@ typedef struct zr_ex_dl_writer_t {
 } zr_ex_dl_writer_t;
 
 static void zr_ex_dl_begin(zr_ex_dl_writer_t* w, uint8_t* out, uint32_t out_cap) {
+  if (!w) {
+    return;
+  }
+  /* Zero first so a NULL `out` leaves a writer that later helpers reject. */
+  memset(w, 0, sizeof(*w));
+  if (!out) {
+    return;
+  }
   memset(out, 0, out_cap);
   w->out = out;
   w->at = ZR_EX_DL_HEADER_SIZE;
@@ -49,6 +57,9 @@ static void zr_ex_dl_begin(zr_ex_dl_writer_t* w, uint8_t* out, uint32_t out_cap)
 }
 
 static void zr_ex_dl_cmd_header(zr_ex_dl_writer_t* w, uint16_t opcode, uint32_t size) {
+  if (!w || !w->out) {
+    return;
+  }
   zr_ex_le16_write(w->out + w->at + 0u, opcode);
   zr_ex_le16_write(w->out + w->at + 2u, 0u);
   zr_ex_le32_write(w->out + w->at + 4u, size);
@@ -61,6 +72,9 @@ static void zr_ex_dl_clear(zr_ex_dl_writer_t* w) {
 }
 
 static void zr_ex_dl_def_string(zr_ex_dl_writer_t* w, uint32_t id, const char* s) {
+  if (!w || !w->out || !s) {
+    return;
+  }
   const uint32_t len = (uint32_t)strlen(s);
   const uint32_t padded = zr_ex_align4_u32(len);
   zr_ex_dl_cmd_header(w, (uint16_t)ZR_DL_OP_DEF_STRING, 8u + 8u + padded);
@@ -71,6 +85,9 @@ static void zr_ex_dl_def_string(zr_ex_dl_writer_t* w, uint32_t id, const char* s
 }
 
 static void zr_ex_dl_free_string(zr_ex_dl_writer_t* w, uint32_t id) {
+  if (!w || !w->out) {
+    return;
+  }
   zr_ex_dl_cmd_header(w, (uint16_t)ZR_DL_OP_FREE_STRING, 8u + 4u);
   zr_ex_le32_write(w->out + w->at + 0u, id);
   w->at += 4u;
@@ -78,6 +95,9 @@ static void zr_ex_dl_free_string(zr_ex_dl_writer_t* w, uint32_t id) {
 
 static void zr_ex_dl_draw_text(zr_ex_dl_writer_t* w, int32_t x, int32_t y, uint32_t string_id, uint32_t byte_len,
                                uint32_t fg_rgb) {
+  if (!w || !w->out) {
+    return;
+  }
   zr_ex_dl_cmd_header(w, (uint16_t)ZR_DL_OP_DRAW_TEXT, 60u);
   zr_ex_le32_write(w->out + w->at + 0u, (uint32_t)x);
   zr_ex_le32_write(w->out + w->at + 4u, (uint32_t)y);
@@ -96,6 +116,9 @@ static void zr_ex_dl_draw_text(zr_ex_dl_writer_t* w, int32_t x, int32_t y, uint3
 }
 
 static int zr_ex_dl_finish(zr_ex_dl_writer_t* w) {
+  if (!w || !w->out) {
+    return -1;
+  }
   zr_ex_le32_write(w->out + 0u, ZR_EX_DL_MAGIC);
   zr_ex_le32_write(w->out + 4u, ZR_DRAWLIST_VERSION_V1);
   zr_ex_le32_write(w->out + 8u, ZR_EX_DL_HEADER_SIZE);
@@ -187,6 +210,7 @@ static bool zr_ex_batch_has_quit(const uint8_t* bytes, uint32_t len) {
 }
 
 int main(void) {
+  /* --- Setup: inline-mode engine --- */
   zr_engine_config_t cfg = zr_engine_config_default();
   cfg.plat.requested_color_mode = PLAT_COLOR_MODE_RGB;
   cfg.plat.screen_mode = ZR_SCREEN_MODE_INLINE;
@@ -205,6 +229,7 @@ int main(void) {
   uint32_t tick = 0u;
   bool quit = false;
 
+  /* --- Event loop: poll, build frame, submit, present --- */
   while (!quit) {
     const int n = engine_poll_events(e, ZR_EX_POLL_TIMEOUT_MS, event_buf, (int)sizeof(event_buf));
     if (n < 0) {
@@ -245,6 +270,7 @@ int main(void) {
     tick++;
   }
 
+  /* --- Cleanup --- */
   /* Inline mode parks the cursor below the region; the frame stays visible. */
   engine_destroy(e);
   return 0;

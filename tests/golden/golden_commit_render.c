@@ -133,6 +133,57 @@ ZR_TEST_GOLDEN(commit_002_two_rows_styled) {
   zr_fb_release(&content);
 }
 
+static void zr_fb_set_wide(zr_fb_t* fb, uint32_t x, uint32_t y, const uint8_t glyph[3], zr_style_t style) {
+  zr_cell_t* lead = zr_fb_cell(fb, x, y);
+  zr_cell_t* cont = zr_fb_cell(fb, x + 1u, y);
+  if (!lead || !cont) {
+    return;
+  }
+  memset(lead->glyph, 0, sizeof(lead->glyph));
+  memcpy(lead->glyph, glyph, 3u);
+  lead->glyph_len = 3u;
+  lead->width = 2u;
+  lead->style = style;
+  memset(cont->glyph, 0, sizeof(cont->glyph));
+  cont->glyph_len = 0u;
+  cont->width = 0u;
+  cont->style = style;
+}
+
+/*
+ * Test: commit_004_wide_glyph_reanchors_tail
+ *
+ * Scenario: A committed row ending on a width-2 CJK glyph invalidates the
+ *           tracked cursor (drift guard). The row close must re-anchor to the
+ *           painted edge with absolute-column CHA before erasing the tail,
+ *           so drifting terminals cannot leave or eat tail content.
+ */
+ZR_TEST_GOLDEN(commit_004_wide_glyph_reanchors_tail) {
+  zr_fb_t content;
+  ZR_ASSERT_TRUE(zr_fb_init(&content, 4u, 1u) == ZR_OK);
+  const zr_style_t s = zr_style_default();
+  ZR_ASSERT_TRUE(zr_fb_clear(&content, &s) == ZR_OK);
+  zr_fb_set_ascii(&content, 0u, 0u, (uint8_t)'a', s);
+  zr_fb_set_ascii(&content, 1u, 0u, (uint8_t)'b', s);
+  static const uint8_t kCjk[3] = {0xE4u, 0xBDu, 0xA0u}; /* U+4F60 (width 2) */
+  zr_fb_set_wide(&content, 2u, 0u, kCjk, s);
+
+  const plat_caps_t caps = zr_caps_rgb_all_attrs();
+  const uint8_t steady_flags = (uint8_t)(ZR_TERM_STATE_CURSOR_VIS_VALID | ZR_TERM_STATE_CURSOR_POS_VALID |
+                                         ZR_TERM_STATE_STYLE_VALID | ZR_TERM_STATE_SCREEN_VALID);
+  const zr_term_state_t initial = zr_term_inline(steady_flags, 0u, 0u, 1u);
+
+  uint8_t out[128];
+  size_t out_len = 0u;
+  zr_term_state_t final_state;
+  const zr_result_t rc = zr_diff_render_commit(&content, &caps, &initial, 4u, out, sizeof(out), &out_len, &final_state);
+  ZR_ASSERT_TRUE(rc == ZR_OK);
+
+  ZR_ASSERT_TRUE(zr_golden_compare_fixture("commit_004_wide_glyph_reanchors_tail", out, out_len) == 0);
+
+  zr_fb_release(&content);
+}
+
 /*
  * Test: commit_003_rejects_alt_mode
  *

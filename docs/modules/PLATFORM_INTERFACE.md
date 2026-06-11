@@ -111,6 +111,22 @@ To support optional frame pacing, the platform interface exposes an output-writa
   - returns `ZR_ERR_UNSUPPORTED` when the backend cannot support writability waits
   - returns `ZR_ERR_PLATFORM` on OS failures
 
+## Screen mode (alt vs inline)
+
+`plat_config_t.screen_mode` selects the screen buffer policy for raw mode:
+
+- `ZR_SCREEN_MODE_ALT` (default): `plat_enter_raw` enters the alternate screen
+  (`ESC[?1049h`) and `plat_leave_raw` restores it (`ESC[?1049l`) plus a
+  scroll-margin reset (`ESC[r`).
+- `ZR_SCREEN_MODE_INLINE`: backends MUST NOT emit `?1049h`/`?1049l` or the
+  scroll-margin reset. The session stays on the primary screen; the engine
+  parks the cursor on a fresh line below the rendered region before
+  `plat_leave_raw` runs, so the final frame remains in scrollback and the
+  shell prompt resumes cleanly below it.
+
+All other enter/leave sequences (cursor hide/show, wrap, bracketed paste,
+focus, mouse, SGR reset) are identical in both modes.
+
 ## Backend constraints
 
 ### POSIX

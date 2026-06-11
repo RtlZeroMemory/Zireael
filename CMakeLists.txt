@@ -187,6 +187,12 @@ if (ZIREAEL_BUILD_EXAMPLES)
     )
     target_link_libraries(zr_example_resize_redraw PRIVATE zireael_build_settings)
     target_link_libraries(zr_example_resize_redraw PRIVATE zireael)
+
+    add_executable(zr_example_inline_status
+            examples/inline_status.c
+    )
+    target_link_libraries(zr_example_inline_status PRIVATE zireael_build_settings)
+    target_link_libraries(zr_example_inline_status PRIVATE zireael)
 endif ()
 
 if (ZIREAEL_BUILD_TESTS)

@@ -197,6 +197,11 @@ From `zr_engine_config_t` at create time:
 - `requested_event_batch_version` must match pinned event version.
 - `cap_force_flags` / `cap_suppress_flags` apply deterministic capability
   overrides (`suppress` wins over `force`).
+- `plat.screen_mode` selects ALT (default) or INLINE screen mode at create
+  time; INLINE requires `inline_rows` in `[1, ZR_INLINE_ROWS_MAX]`, ALT
+  requires `inline_rows == 0`. In INLINE mode the engine renders a bounded
+  region on the primary screen (scrollback preserved) and `ZR_EV_RESIZE`
+  reports the clamped viewport.
 
 Use values directly from `zr_version.h`; do not hardcode copies in wrappers.
 

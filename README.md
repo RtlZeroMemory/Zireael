@@ -70,6 +70,14 @@ Builds a structured terminal profile (kitty, iTerm2, WezTerm, ghostty,
 xterm, etc.) with explicit feature flags.\
 Falls back to TERM / COLORTERM heuristics when probing is unavailable.
 
+### Screen Modes
+
+-   Alt-screen mode (default): full-screen apps on the alternate buffer
+-   Inline mode: render a bounded region on the primary screen with
+    scrollback preserved above it --- relative-motion repaints, LF-claimed
+    rows, and the final frame left in scrollback on exit (the
+    Ink/agent-CLI presentation style)
+
 ### Sub-Cell Rendering
 
     Halfblock  ██    Quadrant  ▗▘    Sextant  ▛▙     Braille  ⡷⣸

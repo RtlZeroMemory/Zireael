@@ -1,0 +1,16 @@
+# fixture_id: inline_002_partial_repaint
+# purpose: steady-state single-cell update uses pure relative motion.
+#
+# pinned:
+#   - caps.color_mode = RGB (truecolor)
+#   - caps.sgr_attrs_supported = all
+#   - initial_term_state.screen_mode = INLINE
+#   - initial_term_state.flags = VIS|POS|STYLE|SCREEN valid
+#   - initial_term_state.cursor = (2,2), inline_rows_claimed = 3
+#
+# prev (6x3): row0="Hi"
+# next (6x3): row0="Hi", 'X' added at (2,1)
+#
+# expected emission:
+#   CUU 1 (ESC [ A; target column equals tracked column, no CHA)
+#   "X"

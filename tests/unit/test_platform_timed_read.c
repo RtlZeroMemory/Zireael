@@ -20,7 +20,8 @@ ZR_TEST_UNIT(platform_timed_read_returns_available_bytes) {
       .enable_bracketed_paste = 1u,
       .enable_focus_events = 1u,
       .enable_osc52 = 1u,
-      ._pad = {0u, 0u, 0u},
+      .screen_mode = ZR_SCREEN_MODE_ALT,
+      ._pad = {0u, 0u},
   };
   plat_t* plat = NULL;
   ZR_ASSERT_EQ_U32(plat_create(&plat, &cfg), ZR_OK);
@@ -46,7 +47,8 @@ ZR_TEST_UNIT(platform_timed_read_timeout_returns_zero) {
       .enable_bracketed_paste = 1u,
       .enable_focus_events = 1u,
       .enable_osc52 = 1u,
-      ._pad = {0u, 0u, 0u},
+      .screen_mode = ZR_SCREEN_MODE_ALT,
+      ._pad = {0u, 0u},
   };
   plat_t* plat = NULL;
   ZR_ASSERT_EQ_U32(plat_create(&plat, &cfg), ZR_OK);
@@ -67,7 +69,8 @@ ZR_TEST_UNIT(platform_timed_read_invalid_timeout_rejected) {
       .enable_bracketed_paste = 1u,
       .enable_focus_events = 1u,
       .enable_osc52 = 1u,
-      ._pad = {0u, 0u, 0u},
+      .screen_mode = ZR_SCREEN_MODE_ALT,
+      ._pad = {0u, 0u},
   };
   plat_t* plat = NULL;
   ZR_ASSERT_EQ_U32(plat_create(&plat, &cfg), ZR_OK);

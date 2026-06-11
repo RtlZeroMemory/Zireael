@@ -5,9 +5,26 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## Unreleased
 
+## 1.4.0 - 2026-06-11
+
+### Added
+
+- core/engine: inline screen mode (`ZR_SCREEN_MODE_INLINE`) — render a bounded region on the primary screen with scrollback preserved above it. New `plat_config_t.screen_mode` selector (occupies former required-zero padding; zero-initialized configs keep ALT behavior) and `inline_rows` viewport field on both engine config structs (engine ABI 1.3.0).
+- core/diff: inline emission strategy — relative cursor motion only (CR/CUU/CUD/CHA), LF-based viewport row claims with baseline-SGR-before-claim for BCE-safe scrolled-in lines, and a scrollback-safe baseline (`CSI J` erase-below instead of `2J`/DECSTBM).
+- core/engine: runtime `inline_rows` changes via `engine_set_config()` resize framebuffers atomically and enqueue a `ZR_EV_RESIZE` with the new viewport; `ZR_EV_RESIZE` reports the presentable surface (clamped viewport in inline mode).
+- core/engine: inline destroy farewell parks the cursor on a fresh line below the region so the final frame stays in scrollback and the shell prompt resumes cleanly.
+- examples: `inline_status.c` — inline-mode spinner/progress demo with persistent string resource lifecycle.
+
 ### Changed
 
+- core/engine: inline mode suppresses absolute-row capabilities (Kitty/Sixel/iTerm2 image protocols, scroll-region optimization); `DRAW_IMAGE` deterministically falls back to the sub-cell blitter and `engine_get_caps()` reflects the suppression.
+- platform/posix, platform/win32: raw-mode enter/leave skip `?1049h`/`?1049l` and the scroll-margin reset in inline mode.
 - docs/versioning: clarified that the current public drawlist pins are v1 and v2 only; older alpha entries below do not override the current pins in `include/zr/zr_version.h`.
+
+### Tests
+
+- tests: inline config validation matrix, engine-level inline behavior (clamped viewport reporting, byte-exact baseline/claim/rebaseline output, capability suppression, create-time-only mode, destroy farewell), and three pinned golden fixtures for inline emission.
+- tests/vt-model: added CR/LF/CUU/CUD/CHA and ED-0 support so golden tests verify inline output against a modeled terminal; model reset no longer homes the cursor over a non-origin initial state.
 
 ## 1.3.14 - 2026-04-14
 

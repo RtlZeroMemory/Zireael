@@ -25,7 +25,8 @@ static zr_result_t zr_test_open_mock_platform(plat_t** out_plat, plat_caps_t* ou
       .enable_bracketed_paste = 1u,
       .enable_focus_events = 1u,
       .enable_osc52 = 1u,
-      ._pad = {0u, 0u, 0u},
+      .screen_mode = ZR_SCREEN_MODE_ALT,
+      ._pad = {0u, 0u},
   };
 
   zr_result_t rc = plat_create(out_plat, &cfg);

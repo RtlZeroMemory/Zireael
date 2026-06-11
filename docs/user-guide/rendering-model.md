@@ -39,6 +39,38 @@ Drawlist v1 supports explicit cursor control (`ZR_DL_OP_SET_CURSOR`).
 Drawlist v2 adds overlap-safe framebuffer rectangle copies
 (`ZR_DL_OP_BLIT_RECT`) to express scroll/move-style updates without redraw.
 
+## Screen Modes: Alt vs Inline
+
+Zireael supports two screen buffer policies, selected at engine creation:
+
+- **ALT** (default, `ZR_SCREEN_MODE_ALT`): the engine switches to the
+  alternate screen buffer and owns the full terminal surface. On exit the
+  prior screen is restored. This fits full-screen applications.
+- **INLINE** (`ZR_SCREEN_MODE_INLINE`): the engine stays on the primary
+  screen and renders a bounded region of `inline_rows` rows at the current
+  scroll position. Scrollback above the region stays visible, output streams
+  naturally (the region claims rows downward and the screen scrolls when it
+  reaches the bottom), and on exit the final frame remains in scrollback with
+  the shell prompt restored below it. This fits status UIs, progress
+  displays, REPLs, and agent-style CLIs.
+
+Inline mode details:
+
+- `inline_rows` must be 1..1024; the effective viewport is clamped to the
+  live terminal height and re-clamped on resize.
+- `ZR_EV_RESIZE` reports the presentable surface (the clamped viewport).
+- `inline_rows` can be changed at runtime via `engine_set_config()`; the
+  engine resizes its framebuffers and enqueues a resize event.
+- Emission never uses absolute row addressing, the alternate screen, or
+  `ESC[2J`; repaints use relative cursor motion so the primary screen above
+  the region is never touched.
+- Protocol images (Kitty/Sixel/iTerm2) and scroll-region optimization are
+  suppressed in inline mode (both need absolute rows); `DRAW_IMAGE` falls
+  back to the sub-cell blitter path and `engine_get_caps()` reflects the
+  suppression.
+
+See `examples/inline_status.c` for a complete inline-mode loop.
+
 ## Output Buffering and Flush
 
 - Output is assembled into an internal bounded buffer.

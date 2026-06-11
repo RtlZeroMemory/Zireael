@@ -167,6 +167,29 @@ enum {
 /* Forward declaration for cleanup helper. */
 static void zr_engine_debug_free(zr_engine_t* e);
 static zr_result_t zr_engine_sync_kitty_keyboard(zr_engine_t* e, const zr_terminal_profile_t* profile);
+static bool zr_engine_is_inline_mode(const zr_engine_t* e);
+static uint32_t zr_engine_viewport_rows(const zr_engine_t* e, uint32_t inline_rows, uint32_t plat_rows);
+
+static size_t zr_engine_u32_dec_len(uint32_t v) {
+  size_t len = 1u;
+  while (v >= 10u) {
+    v /= 10u;
+    len++;
+  }
+  return len;
+}
+
+static void zr_engine_write_u32_dec(uint8_t* dst, size_t len, uint32_t v) {
+  if (!dst || len == 0u) {
+    return;
+  }
+  size_t i = len;
+  while (i != 0u) {
+    i--;
+    dst[i] = (uint8_t)((uint32_t)'0' + (v % 10u));
+    v /= 10u;
+  }
+}
 
 static const uint8_t ZR_SYNC_BEGIN[] = "\x1b[?2026h";
 static const uint8_t ZR_SYNC_END[] = "\x1b[?2026l";
@@ -203,11 +226,53 @@ static void zr_engine_restore_sync_assert_hook_locked(void) {
   zr_assert_clear_cleanup_hook(zr_engine_restore_from_assert);
 }
 
+/*
+  Park the cursor on a fresh line below the inline region before leaving.
+
+  Why: Inline mode keeps the final frame visible in scrollback. Without this,
+  the shell prompt would resume inside the rendered region and overwrite it.
+*/
+static void zr_engine_inline_farewell(zr_engine_t* e) {
+  enum {
+    /* CR + CSI + 10 digits + final + LF upper bound. */
+    ZR_INLINE_FAREWELL_CAP = 16u,
+  };
+
+  if (!zr_engine_is_inline_mode(e) || e->term_state.inline_rows_claimed == 0u) {
+    return;
+  }
+
+  const uint32_t claimed = e->term_state.inline_rows_claimed;
+  uint32_t row = e->term_state.cursor_y;
+  if (row >= claimed) {
+    row = claimed - 1u;
+  }
+  const uint32_t down = (claimed - 1u) - row;
+
+  uint8_t buf[ZR_INLINE_FAREWELL_CAP];
+  size_t at = 0u;
+  buf[at++] = (uint8_t)'\r';
+  if (down != 0u) {
+    const size_t digits = zr_engine_u32_dec_len(down);
+    if (at + digits + 3u > sizeof(buf)) {
+      return;
+    }
+    buf[at++] = 0x1Bu;
+    buf[at++] = (uint8_t)'[';
+    zr_engine_write_u32_dec(buf + at, digits, down);
+    at += digits;
+    buf[at++] = (uint8_t)'B';
+  }
+  buf[at++] = (uint8_t)'\n';
+  (void)plat_write_output(e->plat, buf, (int32_t)at);
+}
+
 static void zr_engine_restore_platform_state(zr_engine_t* e) {
   if (!e || !e->plat) {
     return;
   }
 
+  zr_engine_inline_farewell(e);
   (void)zr_engine_sync_kitty_keyboard(e, &(zr_terminal_profile_t){0});
   (void)plat_leave_raw(e->plat);
 }
@@ -652,7 +717,15 @@ static zr_result_t zr_engine_try_handle_resize(zr_engine_t* e, uint32_t time_ms)
     return ZR_OK;
   }
 
-  rc = zr_engine_resize_framebuffers(e, sz.cols, sz.rows);
+  /*
+    ZR_EV_RESIZE reports the presentable surface, not the raw terminal size.
+
+    Why: Wrappers lay out against what they can draw. In ALT mode the surface
+    is the terminal; in INLINE mode it is the viewport clamped to the live
+    terminal height.
+  */
+  const uint32_t viewport_rows = zr_engine_viewport_rows(e, e->cfg_runtime.inline_rows, sz.rows);
+  rc = zr_engine_resize_framebuffers(e, sz.cols, viewport_rows);
   if (rc != ZR_OK) {
     return rc;
   }
@@ -664,7 +737,7 @@ static zr_result_t zr_engine_try_handle_resize(zr_engine_t* e, uint32_t time_ms)
   ev.time_ms = time_ms;
   ev.flags = 0u;
   ev.u.resize.cols = sz.cols;
-  ev.u.resize.rows = sz.rows;
+  ev.u.resize.rows = viewport_rows;
   ev.u.resize.reserved0 = 0u;
   ev.u.resize.reserved1 = 0u;
   (void)zr_event_queue_push(&e->evq, &ev);
@@ -1028,6 +1101,7 @@ static void zr_engine_runtime_from_create_cfg(zr_engine_t* e, const zr_engine_co
   e->cfg_runtime.wait_for_output_drain = cfg->wait_for_output_drain;
   e->cfg_runtime.cap_force_flags = cfg->cap_force_flags;
   e->cfg_runtime.cap_suppress_flags = cfg->cap_suppress_flags;
+  e->cfg_runtime.inline_rows = cfg->inline_rows;
 }
 
 /* Seed the metrics snapshot with negotiated ABI versions from create config. */
@@ -1169,13 +1243,42 @@ static zr_result_t zr_engine_sync_kitty_keyboard(zr_engine_t* e, const zr_termin
   return ZR_OK;
 }
 
+static bool zr_engine_is_inline_mode(const zr_engine_t* e) {
+  return e && e->cfg_runtime.plat.screen_mode == ZR_SCREEN_MODE_INLINE;
+}
+
+/*
+  Capability bits that must stay suppressed in inline screen mode.
+
+  Why: Protocol image placement and DECSTBM scroll moves address absolute
+  screen rows, which inline mode cannot know (no CPR queries by design).
+  Suppressing the capabilities routes DRAW_IMAGE through the sub-cell blitter
+  fallback and disables scroll-region optimization via existing gates, and
+  keeps engine_get_caps() truthful about effective behavior.
+*/
+static zr_terminal_cap_flags_t zr_engine_mode_suppress_flags(const zr_engine_t* e) {
+  if (!zr_engine_is_inline_mode(e)) {
+    return 0u;
+  }
+  return ZR_TERM_CAP_SIXEL | ZR_TERM_CAP_KITTY_GRAPHICS | ZR_TERM_CAP_ITERM2_IMAGES | ZR_TERM_CAP_SCROLL_REGION;
+}
+
+/* Effective viewport height: inline mode is clamped to the live terminal. */
+static uint32_t zr_engine_viewport_rows(const zr_engine_t* e, uint32_t inline_rows, uint32_t plat_rows) {
+  if (!zr_engine_is_inline_mode(e) || inline_rows == 0u) {
+    return plat_rows;
+  }
+  return (inline_rows < plat_rows) ? inline_rows : plat_rows;
+}
+
 /* Recompute effective runtime caps from base detection + force/suppress flags. */
 static void zr_engine_apply_cap_overrides(zr_engine_t* e) {
   if (!e) {
     return;
   }
   zr_detect_apply_overrides(&e->term_profile_base, &e->caps_base, e->cfg_runtime.cap_force_flags,
-                            e->cfg_runtime.cap_suppress_flags, &e->term_profile, &e->caps);
+                            e->cfg_runtime.cap_suppress_flags | zr_engine_mode_suppress_flags(e), &e->term_profile,
+                            &e->caps);
 }
 
 /*
@@ -1264,7 +1367,8 @@ static zr_result_t zr_engine_init_runtime_state(zr_engine_t* e) {
   if (e->cfg_runtime.wait_for_output_drain != 0u && e->caps.supports_output_wait_writable == 0u) {
     return ZR_ERR_UNSUPPORTED;
   }
-  rc = zr_engine_resize_framebuffers(e, e->size.cols, e->size.rows);
+  rc = zr_engine_resize_framebuffers(e, e->size.cols,
+                                     zr_engine_viewport_rows(e, e->cfg_runtime.inline_rows, e->size.rows));
   if (rc != ZR_OK) {
     return rc;
   }
@@ -1278,7 +1382,15 @@ static zr_result_t zr_engine_init_runtime_state(zr_engine_t* e) {
   */
   e->term_state.cursor_visible = 0u;
   e->term_state.flags |= ZR_TERM_STATE_CURSOR_VIS_VALID;
-  e->term_state.flags |= ZR_TERM_STATE_SCREEN_VALID;
+  e->term_state.screen_mode = e->cfg_runtime.plat.screen_mode;
+  if (!zr_engine_is_inline_mode(e)) {
+    /*
+      The alternate screen starts blank, matching cleared prev buffers. The
+      inline primary screen holds arbitrary shell content, so the first
+      present must establish the inline baseline (SCREEN_VALID stays unset).
+    */
+    e->term_state.flags |= ZR_TERM_STATE_SCREEN_VALID;
+  }
 
   e->last_tick_ms = zr_engine_now_ms_u32();
   return ZR_OK;
@@ -1294,7 +1406,7 @@ static void zr_engine_enqueue_initial_resize(zr_engine_t* e) {
   ev.time_ms = e->last_tick_ms;
   ev.flags = 0u;
   ev.u.resize.cols = e->size.cols;
-  ev.u.resize.rows = e->size.rows;
+  ev.u.resize.rows = zr_engine_viewport_rows(e, e->cfg_runtime.inline_rows, e->size.rows);
   ev.u.resize.reserved0 = 0u;
   ev.u.resize.reserved1 = 0u;
   (void)zr_event_queue_push(&e->evq, &ev);
@@ -1874,6 +1986,8 @@ zr_result_t engine_set_config(zr_engine_t* e, const zr_engine_runtime_config_t* 
   bool want_out_buf = false;
   bool want_damage_rects = false;
   bool want_arena_reinit = false;
+  const uint32_t viewport_rows_new = zr_engine_viewport_rows(e, cfg->inline_rows, e->size.rows);
+  const bool viewport_changed = zr_engine_is_inline_mode(e) && (viewport_rows_new != e->fb_next.rows);
 
   rc = zr_engine_set_config_prepare_out_buf(e, cfg, &out_buf_new, &out_cap_new, &want_out_buf);
   if (rc != ZR_OK) {
@@ -1893,9 +2007,33 @@ zr_result_t engine_set_config(zr_engine_t* e, const zr_engine_runtime_config_t* 
     goto cleanup;
   }
 
+  /*
+    Apply an inline viewport-height change before the config commit.
+
+    Why: zr_engine_resize_framebuffers() is internally atomic, so running it
+    as the last fallible step keeps the engine consistent on failure while a
+    success is immediately followed by the infallible config swap.
+  */
+  if (viewport_changed) {
+    rc = zr_engine_resize_framebuffers(e, e->size.cols, viewport_rows_new);
+    if (rc != ZR_OK) {
+      goto cleanup;
+    }
+  }
+
   /* Commit (no partial effects): allocations succeeded; now swap in new resources. */
   zr_engine_set_config_commit(e, cfg, want_out_buf, &out_buf_new, out_cap_new, want_damage_rects, &damage_rects_new,
                               damage_rect_cap_new, want_arena_reinit, &arena_frame_new, &arena_persistent_new);
+
+  if (viewport_changed) {
+    /* Wrappers re-layout from ZR_EV_RESIZE; report the new presentable size. */
+    zr_event_t ev = {0};
+    ev.type = ZR_EV_RESIZE;
+    ev.time_ms = zr_engine_now_ms_u32();
+    ev.u.resize.cols = e->size.cols;
+    ev.u.resize.rows = viewport_rows_new;
+    (void)zr_event_queue_push(&e->evq, &ev);
+  }
   return ZR_OK;
 
 cleanup:

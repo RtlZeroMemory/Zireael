@@ -88,6 +88,41 @@ static zr_result_t zr_vt_model_fill_rows(zr_vt_model_t* m, uint32_t y0, uint32_t
   return zr_fb_fill_rect(&m->painter, r, &style);
 }
 
+/*
+  LF semantics: scroll up at the bottom margin, move down otherwise.
+
+  Why: Inline-mode output claims viewport rows with LF and relies on the
+  bottom-of-screen scroll to shift the whole region as one unit.
+*/
+static zr_result_t zr_vt_model_line_feed(zr_vt_model_t* m);
+
+/* ED mode 0: erase from the cursor (inclusive) to the end of the screen. */
+static zr_result_t zr_vt_model_erase_below(zr_vt_model_t* m) {
+  if (!m) {
+    return ZR_ERR_INVALID_ARGUMENT;
+  }
+  if (m->cols == 0u || m->rows == 0u) {
+    return ZR_OK;
+  }
+
+  const uint32_t y = (m->ts.cursor_y < m->rows) ? m->ts.cursor_y : (m->rows - 1u);
+  const uint32_t x = (m->ts.cursor_x < m->cols) ? m->ts.cursor_x : (m->cols - 1u);
+
+  zr_rect_t tail;
+  tail.x = (int32_t)x;
+  tail.y = (int32_t)y;
+  tail.w = (int32_t)(m->cols - x);
+  tail.h = 1;
+  const zr_result_t rc = zr_fb_fill_rect(&m->painter, tail, &m->ts.style);
+  if (rc != ZR_OK) {
+    return rc;
+  }
+  if (y + 1u >= m->rows) {
+    return ZR_OK;
+  }
+  return zr_vt_model_fill_rows(m, y + 1u, m->rows - 1u, m->ts.style);
+}
+
 static zr_result_t zr_vt_model_scroll(zr_vt_model_t* m, bool up, uint32_t lines) {
   if (!m) {
     return ZR_ERR_INVALID_ARGUMENT;
@@ -128,6 +163,22 @@ static zr_result_t zr_vt_model_scroll(zr_vt_model_t* m, bool up, uint32_t lines)
   const size_t move_rows = (size_t)(height - lines);
   memmove(dst, src, move_rows * row_bytes);
   return zr_vt_model_fill_rows(m, top, top + lines - 1u, m->ts.style);
+}
+
+static zr_result_t zr_vt_model_line_feed(zr_vt_model_t* m) {
+  if (!m) {
+    return ZR_ERR_INVALID_ARGUMENT;
+  }
+  if (m->rows == 0u) {
+    return ZR_OK;
+  }
+
+  const uint32_t bottom = (m->scroll_bottom < m->rows) ? m->scroll_bottom : (m->rows - 1u);
+  if (m->ts.cursor_y >= bottom) {
+    return zr_vt_model_scroll(m, true, 1u);
+  }
+  m->ts.cursor_y++;
+  return ZR_OK;
 }
 
 static bool zr_vt_model_glyph_may_drift_cursor(const uint8_t* bytes, size_t len, uint8_t width) {
@@ -570,8 +621,15 @@ zr_result_t zr_vt_model_reset(zr_vt_model_t* m, const zr_fb_t* screen, const zr_
     (void)zr_fb_clear(&m->screen, &ts->style);
   }
 
-  m->ts = *ts;
+  /*
+    Reset margins before adopting the caller's terminal state.
+
+    Why: zr_vt_model_set_scroll_region() homes the cursor (DECSTBM semantics).
+    Resetting afterwards would override a non-origin initial cursor, which
+    inline-mode fixtures rely on for relative-motion verification.
+  */
   zr_vt_model_reset_scroll_region(m);
+  m->ts = *ts;
   return ZR_OK;
 }
 
@@ -583,10 +641,25 @@ zr_result_t zr_vt_model_apply(zr_vt_model_t* m, const uint8_t* bytes, size_t len
   size_t i = 0u;
   while (i < len) {
     const uint8_t ch = bytes[i];
+    if (ch == 0x0Du) {
+      /* CR re-anchors the column; the tracked row becomes authoritative. */
+      m->ts.cursor_x = 0u;
+      m->ts.flags |= ZR_TERM_STATE_CURSOR_POS_VALID;
+      i++;
+      continue;
+    }
+    if (ch == 0x0Au) {
+      const zr_result_t rc = zr_vt_model_line_feed(m);
+      if (rc != ZR_OK) {
+        return rc;
+      }
+      i++;
+      continue;
+    }
     if (ch != 0x1Bu) {
-      /* Consume until next ESC as one printable run. */
+      /* Consume until next ESC/C0-motion byte as one printable run. */
       size_t j = i;
-      while (j < len && bytes[j] != 0x1Bu) {
+      while (j < len && bytes[j] != 0x1Bu && bytes[j] != 0x0Du && bytes[j] != 0x0Au) {
         j++;
       }
       const zr_result_t rc = zr_vt_model_print_utf8(m, bytes + i, j - i);
@@ -676,6 +749,28 @@ zr_result_t zr_vt_model_apply(zr_vt_model_t* m, const uint8_t* bytes, size_t len
       continue;
     }
 
+    if (!priv && intermediate == 0u && (final == (uint8_t)'A' || final == (uint8_t)'B')) {
+      /* CUU/CUD clamp at the screen edges and never scroll. */
+      const uint32_t n = (param_count >= 1u && params[0] != 0u) ? params[0] : 1u;
+      if (final == (uint8_t)'A') {
+        m->ts.cursor_y = (m->ts.cursor_y > n) ? (m->ts.cursor_y - n) : 0u;
+      } else {
+        const uint32_t max_y = (m->rows != 0u) ? (m->rows - 1u) : 0u;
+        const uint32_t headroom = (max_y > m->ts.cursor_y) ? (max_y - m->ts.cursor_y) : 0u;
+        m->ts.cursor_y += (n < headroom) ? n : headroom;
+      }
+      m->ts.flags |= ZR_TERM_STATE_CURSOR_POS_VALID;
+      continue;
+    }
+
+    if (!priv && intermediate == 0u && final == (uint8_t)'G') {
+      const uint32_t col = (param_count >= 1u && params[0] != 0u) ? params[0] : 1u;
+      const uint32_t max_x = (m->cols != 0u) ? (m->cols - 1u) : 0u;
+      m->ts.cursor_x = (col - 1u < max_x) ? (col - 1u) : max_x;
+      m->ts.flags |= ZR_TERM_STATE_CURSOR_POS_VALID;
+      continue;
+    }
+
     if (!priv && intermediate == 0u && final == (uint8_t)'m') {
       zr_vt_model_apply_sgr(m, params, param_is_colon, param_count);
       continue;
@@ -704,6 +799,15 @@ zr_result_t zr_vt_model_apply(zr_vt_model_t* m, const uint8_t* bytes, size_t len
       if (mode == 2u) {
         (void)zr_fb_clear(&m->screen, &m->ts.style);
         m->ts.flags |= ZR_TERM_STATE_SCREEN_VALID;
+      } else if (mode == 0u) {
+        const zr_result_t rc = zr_vt_model_erase_below(m);
+        if (rc != ZR_OK) {
+          return rc;
+        }
+        /* ED 0 at the origin covers the whole modeled grid (full clear). */
+        if (m->ts.cursor_x == 0u && m->ts.cursor_y == 0u) {
+          m->ts.flags |= ZR_TERM_STATE_SCREEN_VALID;
+        }
       }
       continue;
     }

@@ -17,9 +17,9 @@ Pinned macros live in `include/zr/zr_version.h`.
 
 Current pins:
 
-- Library: v1.4.0
+- Library: v1.5.0
 - Lifecycle: alpha
-- Engine ABI: v1.3.0
+- Engine ABI: v1.4.0
 - Drawlist formats: v1, v2
 - Event batch format: v1
 
@@ -42,6 +42,12 @@ Non-breaking examples:
 - new API function in ABI minor bump
 - new drawlist opcode introduced in a new drawlist format version
 - new event record type that remains skippable-by-size
+
+Recent ABI-minor additions in `v1.4.0`:
+
+- `engine_commit_scrollback()` — stage drawlist-rendered rows for emission
+  into terminal scrollback above the inline region on the next present
+  (INLINE screen mode only)
 
 Recent ABI-minor additions in `v1.3.0`:
 

@@ -1,0 +1,16 @@
+# fixture_id: commit_004_wide_glyph_reanchors_tail
+# purpose: drift-ending committed row re-anchors with CHA before tail EL.
+#
+# pinned:
+#   - caps.color_mode = RGB (truecolor)
+#   - initial_term_state.screen_mode = INLINE
+#   - initial_term_state.flags = VIS|POS|STYLE|SCREEN valid
+#   - initial_term_state.cursor = (0,0), inline_rows_claimed = 1
+#
+# content (4x1): "ab" + U+4F60 (width 2; lead at col 2, continuation col 3)
+#
+# expected emission:
+#   "ab" + CJK glyph bytes (drift guard invalidates tracked cursor)
+#   CHA 5 (re-anchor to painted edge, column index 4)
+#   EL + CR (baseline tail erase, column re-anchor)
+#   CR LF (claim the fresh line that becomes the new region top)

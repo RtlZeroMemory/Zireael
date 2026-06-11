@@ -1,0 +1,17 @@
+# fixture_id: commit_002_two_rows_styled
+# purpose: multi-row commit with styled content transitions SGR per cell run.
+#
+# pinned:
+#   - caps.color_mode = RGB (truecolor)
+#   - caps.sgr_attrs_supported = all
+#   - initial_term_state.screen_mode = INLINE
+#   - initial_term_state.flags = VIS|POS|STYLE|SCREEN valid
+#   - initial_term_state.cursor = (0,0), inline_rows_claimed = 1
+#
+# content (6x2): row0 "A", row1 "B" with fg=0xFF0000
+#
+# expected emission:
+#   row0: "A" + blanks, EL, CR
+#   CR LF (claim row 1)
+#   row1: SGR red + "B", SGR baseline + blanks, EL, CR
+#   CR LF (claim the fresh line that becomes the new region top)

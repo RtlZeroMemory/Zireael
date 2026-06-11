@@ -160,6 +160,26 @@ Capability gate:
 
 - `caps.supports_hyperlinks == 0` forces effective `link_ref = 0`, so text renders normally with no OSC bytes.
 
+#### Scrollback commits (inline mode)
+
+`engine_commit_scrollback()` stages drawlist-rendered rows that the next
+successful present emits **before** the live-region diff, inside the same
+single flush and synchronized-update wrap:
+
+- Each staged block is a normal drawlist executed at submit time into an
+  isolated framebuffer (viewport cols x rows); drawlist resources act on a
+  transient snapshot and do not persist.
+- Emission re-anchors at the region top, paints each committed row with a
+  baseline-SGR tail erase (EL) and claims lines with LF, so earlier lines
+  scroll into terminal history; a final claimed line becomes the new region
+  top.
+- The returned terminal state clears SCREEN_VALID, so the live-region diff
+  that follows re-establishes the inline baseline (erase below + full
+  repaint) under the committed block.
+- Staged blocks are FIFO, bounded (`ZR_COMMIT_ROWS_MAX` per call,
+  `ZR_COMMIT_PENDING_ROWS_MAX` total), survive failed presents, and are
+  released only after a successful flush.
+
 ### Cursor control
 
 Cursor control is applied as part of output emission:

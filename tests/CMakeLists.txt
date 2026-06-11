@@ -68,6 +68,7 @@ add_executable(zireael_unit_tests
         unit/test_diff_term_state_validity.c
         unit/test_config_inline.c
         unit/test_engine_inline_mode.c
+        unit/test_engine_commit_scrollback.c
         unit/test_drawlist_execute.c
         unit/test_engine_poll_events_truncation.c
         unit/test_engine_tick_events.c
@@ -129,6 +130,7 @@ add_executable(zireael_unit_tests
         golden/golden_diff_renderer.c
         golden/golden_image_protocols.c
         golden/golden_inline_render.c
+        golden/golden_commit_render.c
         golden/golden_runner_smoke.c
 )
 

@@ -167,6 +167,15 @@ static int zr_ex_build_frame(uint8_t* out, uint32_t out_cap, bool first_frame, u
   return zr_ex_dl_finish(&w);
 }
 
+/* Build a one-row commit drawlist: a finished log line for scrollback. */
+static int zr_ex_build_commit_line(uint8_t* out, uint32_t out_cap, const char* line) {
+  zr_ex_dl_writer_t w;
+  zr_ex_dl_begin(&w, out, out_cap);
+  zr_ex_dl_def_string(&w, 1u, line);
+  zr_ex_dl_draw_text(&w, 0, 0, 1u, (uint32_t)strlen(line), zr_ex_rgb_u32(0x6Au, 0xC2u, 0x6Au));
+  return zr_ex_dl_finish(&w);
+}
+
 /* Scan a packed batch for quit input: Esc key down, or 'q' text. */
 static bool zr_ex_batch_has_quit(const uint8_t* bytes, uint32_t len) {
   if (!bytes || len < (uint32_t)sizeof(zr_evbatch_header_t)) {
@@ -227,6 +236,7 @@ int main(void) {
   uint8_t dl_buf[4096];
   char progress_line[96];
   uint32_t tick = 0u;
+  uint32_t last_committed_percent = 0u;
   bool quit = false;
 
   /* --- Event loop: poll, build frame, submit, present --- */
@@ -245,6 +255,23 @@ int main(void) {
       percent = 100u;
     }
     zr_ex_format_progress(progress_line, sizeof(progress_line), tick, percent);
+
+    /*
+      Commit a finished log line into terminal scrollback at each quarter.
+
+      Why: Demonstrates engine_commit_scrollback(): the line scrolls into
+      history above the live region and survives after the app exits.
+    */
+    if (percent != 0u && percent % 25u == 0u && percent != last_committed_percent) {
+      char log_line[64];
+      (void)snprintf(log_line, sizeof(log_line), "[sync] checkpoint reached: %u%%", (unsigned)percent);
+      uint8_t commit_buf[512];
+      const int commit_len = zr_ex_build_commit_line(commit_buf, (uint32_t)sizeof(commit_buf), log_line);
+      if (commit_len > 0) {
+        (void)engine_commit_scrollback(e, commit_buf, commit_len, 1u);
+      }
+      last_committed_percent = percent;
+    }
 
     const bool first_frame = (tick == 0u);
     const uint32_t dynamic_id = (tick % 2u == 0u) ? ZR_EX_DYNAMIC_STRING_ID_A : ZR_EX_DYNAMIC_STRING_ID_B;

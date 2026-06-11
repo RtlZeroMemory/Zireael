@@ -804,6 +804,25 @@ zr_result_t zr_vt_model_apply(zr_vt_model_t* m, const uint8_t* bytes, size_t len
       continue;
     }
 
+    if (!priv && intermediate == 0u && final == (uint8_t)'K') {
+      const uint32_t mode = (param_count >= 1u) ? params[0] : 0u;
+      if (mode == 0u && m->cols != 0u && m->rows != 0u) {
+        /* EL 0: erase from the cursor (inclusive) to the end of the line. */
+        const uint32_t y = (m->ts.cursor_y < m->rows) ? m->ts.cursor_y : (m->rows - 1u);
+        const uint32_t x = (m->ts.cursor_x < m->cols) ? m->ts.cursor_x : (m->cols - 1u);
+        zr_rect_t tail;
+        tail.x = (int32_t)x;
+        tail.y = (int32_t)y;
+        tail.w = (int32_t)(m->cols - x);
+        tail.h = 1;
+        const zr_result_t rc = zr_fb_fill_rect(&m->painter, tail, &m->ts.style);
+        if (rc != ZR_OK) {
+          return rc;
+        }
+      }
+      continue;
+    }
+
     if (!priv && intermediate == 0u && final == (uint8_t)'J') {
       const uint32_t mode = (param_count >= 1u) ? params[0] : 0u;
       if (mode == 2u) {
